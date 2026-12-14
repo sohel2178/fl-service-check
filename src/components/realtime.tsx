@@ -29,7 +29,8 @@ export function RealtimeProvider() {
     const refresh = () =>
       mutate((key) => typeof key === 'string' && (key.startsWith('/tickets') || key.startsWith('/dashboard')));
 
-    const socket = io(new URL(API_URL).origin, { auth: { token } });
+    // Read the token on every (re)connect, so a refreshed token is picked up.
+    const socket = io(new URL(API_URL).origin, { auth: (cb) => cb({ token: tokenStore.get() }) });
     let connectedBefore = false;
     // After a drop (sleep, lost signal) catch up on anything missed.
     socket.on('connect', () => {

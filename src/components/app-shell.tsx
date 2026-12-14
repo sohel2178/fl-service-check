@@ -2,7 +2,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ClipboardList, LayoutDashboard, LogOut, MapPin, PlusCircle, Users, CircleUser } from 'lucide-react';
+import { ClipboardList, LayoutDashboard, LogOut, MapPin, PlusCircle, ShoppingBag, Users, CircleUser } from 'lucide-react';
 import { useAuth } from './auth-provider';
 import { ROLE_LABEL } from '@/lib/status';
 import type { Role } from '@/lib/types';
@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Overview', short: 'Overview', icon: LayoutDashboard, roles: ['admin', 'call_center', 'manager', 'technician'] },
   { href: '/tickets', label: 'Tickets', short: 'Tickets', icon: ClipboardList, roles: ['admin', 'call_center', 'manager'] },
   { href: '/tickets', label: 'My Jobs', short: 'Jobs', icon: ClipboardList, roles: ['technician'] },
+  { href: '/sales', label: 'Reference Sell', short: 'Sales', icon: ShoppingBag, roles: ['admin', 'call_center', 'manager'] },
   { href: '/tickets/new', label: 'New Complaint', short: 'New', icon: PlusCircle, roles: ['admin', 'call_center'] },
   { href: '/admin/users', label: 'Users', short: 'Users', icon: Users, roles: ['admin'] },
   { href: '/admin/zones', label: 'Zones', short: 'Zones', icon: MapPin, roles: ['admin'] },
@@ -31,6 +32,8 @@ const NAV: NavItem[] = [
 
 function isActive(pathname: string, href: string) {
   if (href === '/tickets') return pathname === '/tickets' || (pathname.startsWith('/tickets/') && pathname !== '/tickets/new');
+  // "New reference sell" lives under the Reference Sell section.
+  if (href === '/sales') return pathname === '/sales' || pathname.startsWith('/sales/');
   return pathname === href || pathname.startsWith(href + '/');
 }
 

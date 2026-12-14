@@ -2,7 +2,7 @@
 import * as React from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { Pencil, UserPlus } from 'lucide-react';
+import { LogOut, Pencil, UserPlus } from 'lucide-react';
 import { PageHeader } from '@/components/app-shell';
 import { useAuth } from '@/components/auth-provider';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,16 @@ export default function UsersPage() {
   const [roleFilter, setRoleFilter] = React.useState('');
   const { data, mutate, isLoading } = useSWR<{ users: User[] }>(`/users${roleFilter ? `?role=${roleFilter}` : ''}`, fetcher);
   const [editing, setEditing] = React.useState<User | 'new' | null>(null);
+
+  async function revokeSessions(u: User) {
+    if (!window.confirm(`Sign ${u.name} out on every device? They will need to sign in again.`)) return;
+    try {
+      const res = await api<{ message: string }>(`/users/${u._id}/revoke-sessions`, { method: 'POST' });
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Could not sign out this user');
+    }
+  }
 
   if (me?.role !== 'admin') return <Card className="p-10 text-center text-sm text-muted-foreground">Admins only.</Card>;
 
@@ -50,7 +60,12 @@ export default function UsersPage() {
                   <p className="truncate text-sm text-muted-foreground">{u.email}</p>
                   {u.phone && <p className="text-sm text-muted-foreground">{u.phone}</p>}
                 </div>
-                <Button variant="ghost" size="icon" onClick={() => setEditing(u)} aria-label="Edit user"><Pencil /></Button>
+                <div className="flex shrink-0">
+                  {u._id !== me._id && (
+                    <Button variant="ghost" size="icon" onClick={() => revokeSessions(u)} aria-label="Sign out everywhere" title="Sign out everywhere"><LogOut /></Button>
+                  )}
+                  <Button variant="ghost" size="icon" onClick={() => setEditing(u)} aria-label="Edit user"><Pencil /></Button>
+                </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 <Badge className="bg-accent text-accent-foreground">{ROLE_LABEL[u.role]}</Badge>

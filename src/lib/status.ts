@@ -1,4 +1,4 @@
-import type { Outcome, Role, Status } from './types';
+import type { Outcome, Role, Status, TicketType } from './types';
 import { formatDate } from './utils';
 
 export type Tone = 'office' | 'field' | 'review' | 'done' | 'cancelled';
@@ -26,6 +26,26 @@ export const STATUS_META: Record<Status, { label: string; tone: Tone; upcoming: 
   CANCELLED: { label: 'Cancelled', tone: 'cancelled', upcoming: 'Cancelled' },
 };
 
+export const typeOf = (t: { type?: TicketType }): TicketType => (t.type === 'REFERENCE_SELL' ? 'REFERENCE_SELL' : 'SERVICE_CHECK');
+export const isSale = (t: { type?: TicketType }) => typeOf(t) === 'REFERENCE_SELL';
+
+export const TYPE_INFO: Record<TicketType, { label: string; path: string; newPath: string; maxCharge: number; newLabel: string }> = {
+  SERVICE_CHECK: { label: 'Service Check', path: '/tickets', newPath: '/tickets/new', maxCharge: 1000, newLabel: 'New complaint' },
+  REFERENCE_SELL: { label: 'Reference Sell', path: '/sales', newPath: '/sales/new', maxCharge: 7500, newLabel: 'New reference sell' },
+};
+
+/** Where a ticket's page lives. */
+export const ticketPath = (t: { _id: string; type?: TicketType }) => `${TYPE_INFO[typeOf(t)].path}/${t._id}`;
+
+/** Status label, worded for installations where it differs. */
+export function statusLabel(status: Status, type?: TicketType) {
+  if (type === 'REFERENCE_SELL') {
+    if (status === 'IN_PROGRESS') return 'Installing';
+    if (status === 'PENDING_MANAGER') return 'New sale – waiting for manager';
+  }
+  return STATUS_META[status].label;
+}
+
 /** The normal route a ticket travels. */
 export const ROUTE: Status[] = [
   'PENDING_MANAGER',
@@ -48,7 +68,9 @@ export function waitingOn(t: {
   manager: { name: string } | null;
   technician: { name: string } | null;
   followUpDate?: string | null;
+  type?: TicketType;
 }) {
+  const sale = t.type === 'REFERENCE_SELL';
   const mgr = t.manager?.name || 'a Service Check Manager';
   const tech = t.technician?.name || 'the technician';
   switch (t.status) {
@@ -59,9 +81,9 @@ export function waitingOn(t: {
     case 'ASSIGNED': return `Waiting for ${tech} to accept the job.`;
     case 'ACCEPTED': return `${tech} has accepted and will head out on the scheduled date.`;
     case 'ON_THE_WAY': return `${tech} is on the way to the customer.`;
-    case 'IN_PROGRESS': return `${tech} is checking the device now.`;
+    case 'IN_PROGRESS': return sale ? `${tech} is installing the device now.` : `${tech} is checking the device now.`;
     case 'COMPLETED': return `Result submitted. ${mgr} needs to verify it.`;
-    case 'CLOSED': return 'This service check is closed.';
+    case 'CLOSED': return sale ? 'This installation is complete and closed.' : 'This service check is closed.';
     case 'CANCELLED': return 'This ticket was cancelled.';
   }
 }
@@ -78,6 +100,17 @@ export const YOUR_MOVE_TEXT: Partial<Record<Status, string>> = {
   IN_PROGRESS: 'Submit the result and the charge you collected when you finish.',
   COMPLETED: 'Check the technician’s result, then verify and close, or send it back.',
 };
+
+/** Installation wording where it differs from a service check. */
+export const SALE_MOVE_TEXT: Partial<Record<Status, string>> = {
+  PENDING_MANAGER: 'Pick this up, then call the customer to confirm the installation location, date and price.',
+  ON_THE_WAY: 'Start the installation when you reach the vehicle. If the customer pushes it back, log it under “Customer postponed”.',
+  IN_PROGRESS: 'When the device is installed, submit its IMEI, the vehicle registration and the amount you collected.',
+  COMPLETED: 'Check the installation details, then verify and close, or send it back.',
+};
+
+export const yourMoveText = (status: Status, type?: TicketType) =>
+  (type === 'REFERENCE_SELL' && SALE_MOVE_TEXT[status]) || YOUR_MOVE_TEXT[status];
 
 /** Statuses where each role is the one expected to act. */
 export const YOUR_MOVE: Record<Role, Status[]> = {
@@ -99,6 +132,13 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   DEVICE_REPLACED: 'Device replaced',
   NOT_FIXED: 'Not fixed',
   NEEDS_FOLLOWUP: 'Needs follow-up',
+  INSTALLED: 'Installed',
+  NOT_INSTALLED: 'Not installed',
+};
+
+export const OUTCOMES_FOR: Record<TicketType, Outcome[]> = {
+  SERVICE_CHECK: ['FIXED', 'DEVICE_REPLACED', 'NOT_FIXED', 'NEEDS_FOLLOWUP'],
+  REFERENCE_SELL: ['INSTALLED', 'NOT_INSTALLED'],
 };
 
 /** Status groups used as list tabs, per role. */

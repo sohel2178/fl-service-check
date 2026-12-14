@@ -1,22 +1,36 @@
 import Link from 'next/link';
 import { Check, X } from 'lucide-react';
-import { ROLE_LABEL, ROUTE, STATUS_META, TONE_CLASS, routeProgress } from '@/lib/status';
-import type { HistoryEntry, Status, Ticket } from '@/lib/types';
+import { ROLE_LABEL, ROUTE, STATUS_META, TONE_CLASS, isSale, routeProgress, statusLabel, ticketPath } from '@/lib/status';
+import type { HistoryEntry, Status, Ticket, TicketType } from '@/lib/types';
 import { bdt, cn, formatDate } from '@/lib/utils';
 
-export function StatusBadge({ status, className }: { status: Status; className?: string }) {
+export function StatusBadge({ status, type, className }: { status: Status; type?: TicketType; className?: string }) {
   const meta = STATUS_META[status];
   const tone = TONE_CLASS[meta.tone];
   return (
     <span className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold', tone.chip, className)}>
       <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
-      {meta.label}
+      {statusLabel(status, type)}
     </span>
   );
 }
 
 /** Vehicle registration drawn as a Bangladeshi number plate. */
-export function Plate({ value, size = 'sm', className }: { value: string; size?: 'sm' | 'lg'; className?: string }) {
+export function Plate({ value, size = 'sm', className }: { value?: string; size?: 'sm' | 'lg'; className?: string }) {
+  if (!value) {
+    // A new installation has no vehicle on record until the technician fills it in.
+    return (
+      <span
+        className={cn(
+          'font-narrow inline-flex shrink-0 items-center justify-center rounded-[4px] border-[1.5px] border-dashed border-foreground/40 text-center font-semibold leading-tight text-muted-foreground',
+          size === 'sm' ? 'min-h-[38px] min-w-[84px] px-1.5 py-1 text-[10px]' : 'min-h-[58px] min-w-[132px] px-3 py-1.5 text-[13px]',
+          className
+        )}
+      >
+        No vehicle yet
+      </span>
+    );
+  }
   const m = value.toUpperCase().match(/^(.*?)[\s-]*([A-Z]{1,3})[\s-]+(\d{2})[\s-]?(\d{4})$/);
   const top = m ? [m[1].trim(), m[2]].filter(Boolean).join('-') : null;
   const bottom = m ? `${m[3]}-${m[4]}` : value.toUpperCase();
@@ -68,6 +82,27 @@ function Stamp({ at }: { at: string }) {
 const IN_PLACE = ['update', 'customer_postponed'];
 
 /** Titles for steps whose meaning isn't just "arrived at status X". */
+/** Installation wording for the route, where it differs from a service check. */
+const SALE_TITLE: Record<string, string> = {
+  create: 'Installation request logged',
+  start_work: 'Installation started',
+  complete: 'Installation submitted',
+};
+const SALE_UPCOMING: Partial<Record<Status, string>> = {
+  PENDING_MANAGER: 'Installation request logged',
+  IN_PROGRESS: 'Installation starts',
+  COMPLETED: 'Technician submits installation details',
+};
+
+/** Small tag that marks a Reference Sell ticket in mixed lists. */
+export function SaleTag({ className }: { className?: string }) {
+  return (
+    <span className={cn('inline-flex items-center rounded-[4px] bg-ok/10 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-ok', className)}>
+      Reference Sell
+    </span>
+  );
+}
+
 const ACTION_TITLE: Record<string, string> = {
   create: 'Complaint logged',
   put_on_hold: 'On hold – waiting for customer',
@@ -85,7 +120,8 @@ type Stop =
  * The ticket's history drawn as a GPS route: solid track for what happened,
  * a live position dot for now, dashed track for the stops still ahead.
  */
-export function Journey({ history, status }: { history: HistoryEntry[]; status: Status }) {
+export function Journey({ history, status, type }: { history: HistoryEntry[]; status: Status; type?: TicketType }) {
+  const sale = type === 'REFERENCE_SELL';
   const lastMove = history.map((h) => !IN_PLACE.includes(h.action)).lastIndexOf(true);
   const stops: Stop[] = history.map((entry, i) =>
     entry.action === 'update' ? { kind: 'note', entry } : { kind: 'past', entry, current: i === lastMove }
@@ -111,7 +147,7 @@ export function Journey({ history, status }: { history: HistoryEntry[]; status: 
               />
             )}
             <Marker stop={stop} status={status} />
-            <StopBody stop={stop} />
+            <StopBody stop={stop} sale={sale} />
           </li>
         );
       })}
@@ -137,9 +173,9 @@ function Marker({ stop, status }: { stop: Stop; status: Status }) {
   return <span className={cn(base, 'h-3 w-3 mt-1 bg-foreground')} />;
 }
 
-function StopBody({ stop }: { stop: Stop }) {
+function StopBody({ stop, sale }: { stop: Stop; sale?: boolean }) {
   if (stop.kind === 'ahead') {
-    return <p className="pt-px text-sm text-muted-foreground/90">{STATUS_META[stop.status].upcoming}</p>;
+    return <p className="pt-px text-sm text-muted-foreground/90">{(sale && SALE_UPCOMING[stop.status]) || STATUS_META[stop.status].upcoming}</p>;
   }
   const h = stop.entry;
   const name = h.by?.name || 'Unknown';
@@ -160,7 +196,7 @@ function StopBody({ stop }: { stop: Stop }) {
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <p className={cn('text-sm font-semibold', stop.current && 'text-[15px]')}>
-          {ACTION_TITLE[h.action] || STATUS_META[h.to].label}
+          {(sale && SALE_TITLE[h.action]) || ACTION_TITLE[h.action] || statusLabel(h.to, sale ? 'REFERENCE_SELL' : undefined)}
         </p>
         <p className="text-sm text-muted-foreground">{who}</p>
         {h.note && <p className="mt-1 whitespace-pre-line text-sm">{h.note}</p>}
@@ -184,11 +220,49 @@ export function DelayChips({ ticket: t, className }: { ticket: Ticket; className
   );
 }
 
+/** One line describing what the ticket is about. */
+export function summary(t: Ticket) {
+  if (!isSale(t)) return t.complaint;
+  return t.referredBy?.name ? `New installation · referred by ${t.referredBy.name}` : 'New installation';
+}
+
 /** One ticket in a list. Amber edge = waiting on the person viewing it. */
-export function TicketRow({ ticket: t, yourMove }: { ticket: Ticket; yourMove?: boolean }) {
+export function TicketRow({
+  ticket: t,
+  yourMove,
+  selected,
+  onSelect,
+  showType,
+}: {
+  ticket: Ticket;
+  yourMove?: boolean;
+  /** When onSelect is given, a checkbox is shown (admin bulk actions). */
+  selected?: boolean;
+  onSelect?: (checked: boolean) => void;
+  /** Tag reference sells in lists that mix both ticket types. */
+  showType?: boolean;
+}) {
+  if (onSelect) {
+    return (
+      <div className={cn('flex items-stretch', selected && 'bg-destructive/5')}>
+        <label className="flex cursor-pointer items-start py-4 pl-4">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[hsl(var(--destructive))]"
+            checked={!!selected}
+            onChange={(e) => onSelect(e.target.checked)}
+            aria-label={`Select ${t.ticketNo}`}
+          />
+        </label>
+        <div className="min-w-0 flex-1">
+          <TicketRow ticket={t} yourMove={yourMove} showType={showType} />
+        </div>
+      </div>
+    );
+  }
   return (
     <Link
-      href={`/tickets/${t._id}`}
+      href={ticketPath(t)}
       className={cn(
         'relative block px-4 py-3.5 transition-colors hover:bg-muted/70 focus-visible:z-10',
         yourMove && 'before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary'
@@ -197,15 +271,16 @@ export function TicketRow({ ticket: t, yourMove }: { ticket: Ticket; yourMove?: 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-semibold">{t.customer.name}</p>
-          <p className="truncate text-sm text-muted-foreground">{t.complaint}</p>
+          <p className="truncate text-sm text-muted-foreground">{summary(t)}</p>
         </div>
-        <StatusBadge status={t.status} />
+        <StatusBadge status={t.status} type={t.type} />
       </div>
       <div className="mt-2.5 flex items-center gap-3">
         <Plate value={t.vehicleRegNo} />
         <div className="min-w-0 flex-1 text-xs text-muted-foreground">
           <p className="flex flex-wrap gap-x-3 gap-y-0.5">
             <span className="font-narrow tnum text-[13px] font-semibold text-foreground">{t.ticketNo}</span>
+            {showType && isSale(t) && <SaleTag />}
             {t.location?.zone && <span>{t.location.zone.name}</span>}
             {t.scheduledDate && <span>{formatDate(t.scheduledDate)}</span>}
           </p>

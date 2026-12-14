@@ -7,7 +7,7 @@ import { InstallAppCard, NotificationsCard } from '@/components/pwa';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/input';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, tokenStore } from '@/lib/api';
 import { ROLE_LABEL } from '@/lib/status';
 
 export default function AccountPage() {
@@ -20,8 +20,10 @@ export default function AccountPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await api('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } });
-      toast.success('Password updated');
+      const res = await api<{ token?: string }>('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } });
+      // Other devices are signed out; this one keeps working with the fresh token.
+      if (res.token) tokenStore.set(res.token);
+      toast.success('Password updated. Other devices have been signed out.');
       setCurrent('');
       setNew('');
     } catch (err) {

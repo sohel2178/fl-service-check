@@ -31,7 +31,10 @@ export type Action =
   | 'reopen'
   | 'cancel';
 
-export type Outcome = 'FIXED' | 'DEVICE_REPLACED' | 'NOT_FIXED' | 'NEEDS_FOLLOWUP';
+export type Outcome = 'FIXED' | 'DEVICE_REPLACED' | 'NOT_FIXED' | 'NEEDS_FOLLOWUP' | 'INSTALLED' | 'NOT_INSTALLED';
+
+/** SERVICE_CHECK: repair of an installed tracker. REFERENCE_SELL: a referred customer wants a new device installed. */
+export type TicketType = 'SERVICE_CHECK' | 'REFERENCE_SELL';
 
 export interface Zone {
   _id: string;
@@ -70,6 +73,9 @@ export interface HistoryEntry {
 export interface Ticket {
   _id: string;
   ticketNo: string;
+  /** Missing on tickets created before reference sells existed: treat as SERVICE_CHECK. */
+  type?: TicketType;
+  referredBy?: { name?: string; phone?: string };
   customer: { name: string; phone: string; altPhone?: string };
   vehicleRegNo: string;
   imei: string;

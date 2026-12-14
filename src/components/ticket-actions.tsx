@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { CalendarClock, PauseCircle, Pencil, PhoneCall, UserRoundCog } from 'lucide-react';
 import { api, ApiError, fetcher } from '@/lib/api';
 import type { Action, AllowedAction, Outcome, TechnicianOption, Ticket, User, Zone } from '@/lib/types';
-import { OUTCOME_LABEL } from '@/lib/status';
+import { OUTCOME_LABEL, OUTCOMES_FOR, TYPE_INFO, isSale, typeOf } from '@/lib/status';
 import { cn, formatDate, toDateInput } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
@@ -43,6 +43,11 @@ const DONE: Record<Action, string> = {
   cancel: 'Ticket cancelled',
 };
 
+const SALE_DONE: Partial<Record<Action, string>> = {
+  start_work: 'Installation started',
+  complete: 'Installation details submitted',
+};
+
 export function TicketActions({ ticket, actions, user, onChange }: { ticket: Ticket; actions: AllowedAction[]; user: User; onChange: (r: Result) => void }) {
   const [open, setOpen] = React.useState<Action | 'edit' | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -53,7 +58,7 @@ export function TicketActions({ ticket, actions, user, onChange }: { ticket: Tic
       const r = await api<Result>(`/tickets/${ticket._id}/actions/${action}`, { method: 'POST', body });
       onChange(r);
       setOpen(null);
-      toast.success(DONE[action]);
+      toast.success((isSale(ticket) && SALE_DONE[action]) || DONE[action]);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : 'Something went wrong');
     } finally {
@@ -167,8 +172,8 @@ function AgreeDialog({ ticket, busy, onClose, onSubmit }: { ticket: Ticket; busy
           <Field label="Scheduled date">
             <Input type="date" required value={form.scheduledDate} onChange={set('scheduledDate')} />
           </Field>
-          <Field label="Agreed charge (BDT)">
-            <Input type="number" inputMode="numeric" min={0} max={1000} required value={form.finalCharge} onChange={set('finalCharge')} />
+          <Field label={isSale(ticket) ? 'Agreed price (BDT)' : 'Agreed charge (BDT)'}>
+            <Input type="number" inputMode="numeric" min={0} max={TYPE_INFO[typeOf(ticket)].maxCharge} required value={form.finalCharge} onChange={set('finalCharge')} />
           </Field>
         </div>
         <Field label="Note (optional)">
@@ -245,16 +250,32 @@ function AssignDialog({ ticket, busy, onClose, onSubmit, reassign }: { ticket: T
 }
 
 function CompleteDialog({ ticket, busy, onClose, onSubmit }: { ticket: Ticket; busy: boolean; onClose: () => void; onSubmit: (b: Record<string, unknown>) => void }) {
-  const [outcome, setOutcome] = React.useState<Outcome>('FIXED');
+  const sale = isSale(ticket);
+  const outcomes = OUTCOMES_FOR[typeOf(ticket)];
+  const [outcome, setOutcome] = React.useState<Outcome>(outcomes[0]);
   const [notes, setNotes] = React.useState('');
   const [charge, setCharge] = React.useState(String(ticket.finalCharge ?? ticket.serviceCharge));
+  const [imei, setImei] = React.useState('');
+  const [vehicleRegNo, setVehicleRegNo] = React.useState('');
+  const [imeiError, setImeiError] = React.useState('');
+  // A new installation records the device that went in.
+  const needsDevice = sale && outcome === 'INSTALLED';
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (needsDevice && !/^\d{15}$/.test(imei.trim())) {
+      setImeiError('IMEI must be exactly 15 digits');
+      return;
+    }
+    onSubmit({ outcome, notes, chargeCollected: Number(charge), ...(needsDevice ? { imei: imei.trim(), vehicleRegNo } : {}) });
+  };
 
   return (
-    <Dialog open title="Complete service check" onClose={onClose}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ outcome, notes, chargeCollected: Number(charge) }); }}>
+    <Dialog open title={sale ? 'Complete installation' : 'Complete service check'} onClose={onClose}>
+      <form className="space-y-4" onSubmit={submit}>
         <Field label="Result">
           <div className="grid grid-cols-2 gap-2">
-            {(Object.keys(OUTCOME_LABEL) as Outcome[]).map((o) => (
+            {outcomes.map((o) => (
               <button
                 type="button"
                 key={o}
@@ -266,11 +287,34 @@ function CompleteDialog({ ticket, busy, onClose, onSubmit }: { ticket: Ticket; b
             ))}
           </div>
         </Field>
-        <Field label="Service notes">
-          <Textarea required minLength={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What was found and what was done" />
+        {needsDevice && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Installed device IMEI" error={imeiError}>
+              <Input
+                required
+                inputMode="numeric"
+                maxLength={15}
+                value={imei}
+                onChange={(e) => { setImei(e.target.value.replace(/\D/g, '')); setImeiError(''); }}
+                placeholder="15 digits"
+              />
+            </Field>
+            <Field label="Vehicle registration">
+              <Input required minLength={3} maxLength={40} value={vehicleRegNo} onChange={(e) => setVehicleRegNo(e.target.value)} placeholder="e.g. DHAKA METRO-GA 11-2233" />
+            </Field>
+          </div>
+        )}
+        <Field label={sale ? 'Installation notes' : 'Service notes'}>
+          <Textarea
+            required
+            minLength={3}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={sale ? 'Where the device was fitted, anything the customer should know' : 'What was found and what was done'}
+          />
         </Field>
-        <Field label="Charge collected (BDT)" hint={`Agreed charge: ${ticket.finalCharge ?? ticket.serviceCharge} BDT`}>
-          <Input type="number" inputMode="numeric" min={0} max={1000} required value={charge} onChange={(e) => setCharge(e.target.value)} />
+        <Field label="Amount collected (BDT)" hint={`Agreed: ${ticket.finalCharge ?? ticket.serviceCharge} BDT`}>
+          <Input type="number" inputMode="numeric" min={0} max={TYPE_INFO[typeOf(ticket)].maxCharge} required value={charge} onChange={(e) => setCharge(e.target.value)} />
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Submit result</Button>
       </form>
@@ -391,7 +435,7 @@ function EditDialog({ ticket, onClose, onSaved }: { ticket: Ticket; onClose: () 
             <Input type="date" value={form.scheduledDate} onChange={set('scheduledDate')} />
           </Field>
           <Field label="Charge (BDT)">
-            <Input type="number" inputMode="numeric" min={0} max={1000} value={form.finalCharge} onChange={set('finalCharge')} />
+            <Input type="number" inputMode="numeric" min={0} max={TYPE_INFO[typeOf(ticket)].maxCharge} value={form.finalCharge} onChange={set('finalCharge')} />
           </Field>
         </div>
         <Field label="Alternate phone">
